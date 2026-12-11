@@ -146,6 +146,7 @@ async def semantic_test_comparison(
         )
 
         options = ClaudeAgentOptions(
+            model="claude-sonnet-5-5",
             system_prompt=COMPARISON_SYSTEM_PROMPT,
             allowed_tools=[
                 "Read",
@@ -203,7 +204,7 @@ def _create_anonymous_workspace(directories: list[Path], workspace: Path) -> dic
             if anon_name not in name_to_index:
                 break
         dest_path = workspace / anon_name
-        shutil.copytree(directory, dest_path)
+        shutil.copytree(directory, dest_path, symlinks=True)
         name_to_index[anon_name] = i
     return name_to_index
 

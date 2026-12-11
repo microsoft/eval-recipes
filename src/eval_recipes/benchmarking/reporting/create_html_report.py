@@ -231,6 +231,7 @@ def _generate_html_head(timestamp: str) -> str:
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Agent Benchmark Run Results</title>
     <script src="https://cdn.jsdelivr.net/npm/marked@9.1.6/marked.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js" integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous" defer></script>
     <style>
         :root {{
             --primary: #2563eb;
@@ -1343,7 +1344,7 @@ def _generate_agent_tab(
 
 def _generate_javascript(markdown_content: dict[str, str]) -> str:
     """Generate JavaScript section."""
-    markdown_content_json = json.dumps(markdown_content)
+    markdown_content_json = json.dumps(markdown_content).replace("<", "\\u003c")
 
     return f"""
     </div>
@@ -1522,11 +1523,11 @@ def _generate_javascript(markdown_content: dict[str, str]) -> str:
                 const elem = document.getElementById(elementId);
                 if (elem) {{
                     try {{
-                        if (typeof marked !== 'undefined' && marked.parse) {{
-                            elem.innerHTML = marked.parse(content);
+                        if (typeof marked !== 'undefined' && marked.parse && typeof DOMPurify !== 'undefined') {{
+                            elem.innerHTML = DOMPurify.sanitize(marked.parse(content));
                             successCount++;
                         }} else {{
-                            console.error('marked library not available');
+                            console.error('marked or DOMPurify library not available');
                             elem.innerHTML = '<p class="no-report">Error: Markdown renderer not loaded</p>';
                             failCount++;
                         }}

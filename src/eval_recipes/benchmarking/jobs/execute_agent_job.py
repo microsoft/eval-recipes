@@ -248,17 +248,22 @@ class ExecuteAgentJob(Job[ExecuteAgentJobOutput]):
             return JobResult(status=JobStatus.FAILED, error=error_msg)
 
 
-def _build_dockerfile(agent: AgentDefinition, task: TaskDefinition) -> str:
-    """Build the complete Dockerfile from base template using liquid."""
+def _build_dockerfile(agent: AgentDefinition | None, task: TaskDefinition) -> str:
+    """Build the complete Dockerfile from base template using liquid.
+
+    If agent is None, the image contains only the base and task installation steps.
+    """
     template = Template(BASE_DOCKERFILE_TEMPLATE)
 
-    agent_installation = agent.dockerfile_portion
-    if agent.installation_files:
-        copy_commands = []
-        for mapping in agent.installation_files:
-            dest_prefix = mapping.dest.lstrip("/")
-            copy_commands.append(f"COPY {dest_prefix} {mapping.dest}")
-        agent_installation = "\n".join(copy_commands) + "\n" + agent_installation
+    agent_installation = ""
+    if agent is not None:
+        agent_installation = agent.dockerfile_portion
+        if agent.installation_files:
+            copy_commands = []
+            for mapping in agent.installation_files:
+                dest_prefix = mapping.dest.lstrip("/")
+                copy_commands.append(f"COPY {dest_prefix} {mapping.dest}")
+            agent_installation = "\n".join(copy_commands) + "\n" + agent_installation
 
     return template.render(
         agent_installation=agent_installation,
