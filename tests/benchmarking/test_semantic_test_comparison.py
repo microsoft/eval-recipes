@@ -4,7 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from eval_recipes.benchmarking.evaluation.semantic_test_comparison import semantic_test_comparison
+from eval_recipes.benchmarking.evaluation.semantic_test_comparison import (
+    _create_anonymous_workspace,
+    semantic_test_comparison,
+)
 from eval_recipes.benchmarking.schemas import ComparisonResult
 
 
@@ -93,3 +96,25 @@ Include proper documentation and a README.md file."""
     print(f"Reasoning: {result.reasoning}")
     print(f"Rankings: {result.rankings}")
     print(f"Anonymous mapping: {result.anonymous_to_index}")
+
+
+def test_create_anonymous_workspace_keeps_symlinks(tmp_path: Path) -> None:
+    """Test that agent directories are copied without following symlinks."""
+    agent_dir = tmp_path / "agent"
+    agent_dir.mkdir()
+    (agent_dir / "file.txt").write_text("hello", encoding="utf-8")
+    outside_file = tmp_path / "outside.txt"
+    outside_file.write_text("outside", encoding="utf-8")
+    (agent_dir / "outside_link").symlink_to(outside_file)
+    (agent_dir / "dangling_link").symlink_to(tmp_path / "missing")
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    name_to_index = _create_anonymous_workspace([agent_dir], workspace)
+
+    (anon_name,) = name_to_index
+    copied_dir = workspace / anon_name
+    assert (copied_dir / "file.txt").read_text(encoding="utf-8") == "hello"
+    assert (copied_dir / "outside_link").is_symlink()
+    assert (copied_dir / "outside_link").readlink() == outside_file
+    assert (copied_dir / "dangling_link").is_symlink()

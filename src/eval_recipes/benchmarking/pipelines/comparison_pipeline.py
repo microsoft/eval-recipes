@@ -111,6 +111,7 @@ class ComparisonPipeline:
                         task_instructions=task.instructions or "",
                         comparison_run_number=run_number,
                         guidelines=guidelines,
+                        task=task,
                     )
                     comparison_job = SemanticComparisonJob(comparison_input, task_trial_jobs)
                     jobs.append(comparison_job)

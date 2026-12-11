@@ -373,6 +373,23 @@ class DockerManager:
 
         container.put_archive(dest_path, tar_stream)
 
+    def copy_directory_to_container(self, container: Container, src_path: Path, dest_path: str) -> None:
+        """
+        Copies the contents of a local directory to a container, keeping symlinks as links.
+
+        Args:
+            container: Container to copy the directory to
+            src_path: Local directory whose contents are copied
+            dest_path: Destination directory in container, created if it does not exist
+        """
+        tar_stream = io.BytesIO()
+        with tarfile.open(fileobj=tar_stream, mode="w") as tar:
+            tar.add(src_path, arcname=".")
+        tar_stream.seek(0)
+
+        container.exec_run(["mkdir", "-p", dest_path])
+        container.put_archive(dest_path, tar_stream)
+
     def read_file_from_container(self, container: Container, file_path: str) -> bytes | None:
         """
         Reads a file from a container using exec cat command.
@@ -438,8 +455,12 @@ class DockerManager:
                 # Set the name to the relative path for extraction
                 member.name = str(relative_path)
 
-                # Extract the member
-                tar.extract(member, dest_path)
+                # Skip members the filter rejects, such as links pointing outside dest_path,
+                # so that one bad entry does not fail the whole extraction
+                try:
+                    tar.extract(member, dest_path, filter="data")
+                except tarfile.FilterError:
+                    continue
 
 
 def collect_eval_recipes_package() -> dict[str, bytes]:

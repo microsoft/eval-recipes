@@ -142,3 +142,57 @@ def test_exec_command_timeout(tmp_path: Path) -> None:
         assert log_file.exists()
         log_content = log_file.read_text()
         assert "timed out after" in log_content
+
+
+def test_extract_directory_skips_links_outside_destination(tmp_path: Path) -> None:
+    """Test that extract_directory_from_container skips links pointing outside the destination."""
+    log_dir = tmp_path / "logs"
+    dest_dir = tmp_path / "project"
+
+    dockerfile = """FROM ubuntu:24.04
+"""
+    with DockerManager(log_dir=log_dir, dockerfile=dockerfile) as manager:
+        assert manager.container is not None
+
+        manager.exec_command(
+            manager.container,
+            [
+                "bash",
+                "-c",
+                "mkdir -p /project/sub && echo hello > /project/sub/file.txt"
+                " && ln -s /etc/hostname /project/absolute_link"
+                " && ln -s ../../etc/hostname /project/outside_link"
+                " && ln -s sub/file.txt /project/inside_link",
+            ],
+        )
+
+        manager.extract_directory_from_container(manager.container, "/project", dest_dir)
+
+    assert (dest_dir / "sub" / "file.txt").read_text(encoding="utf-8") == "hello\n"
+    assert (dest_dir / "inside_link").is_symlink()
+    assert (dest_dir / "inside_link").read_text(encoding="utf-8") == "hello\n"
+    assert not (dest_dir / "absolute_link").is_symlink()
+    assert not (dest_dir / "outside_link").is_symlink()
+
+
+def test_copy_directory_to_container_keeps_symlinks(tmp_path: Path) -> None:
+    """Test that copy_directory_to_container copies symlinks as links instead of their targets."""
+    log_dir = tmp_path / "logs"
+    src_dir = tmp_path / "src"
+    (src_dir / "sub").mkdir(parents=True)
+    (src_dir / "sub" / "file.txt").write_text("hello", encoding="utf-8")
+    (src_dir / "absolute_link").symlink_to("/etc/hostname")
+    (src_dir / "relative_link").symlink_to("sub/file.txt")
+
+    dockerfile = """FROM ubuntu:24.04
+"""
+    with DockerManager(log_dir=log_dir, dockerfile=dockerfile) as manager:
+        assert manager.container is not None
+
+        manager.copy_directory_to_container(manager.container, src_dir, "/dest/inner")
+
+        assert manager.read_file_from_container(manager.container, "/dest/inner/sub/file.txt") == b"hello"
+        _exec_result, logs = manager.exec_command(
+            manager.container, ["readlink", "/dest/inner/absolute_link", "/dest/inner/relative_link"]
+        )
+        assert logs.splitlines() == ["/etc/hostname", "sub/file.txt"]

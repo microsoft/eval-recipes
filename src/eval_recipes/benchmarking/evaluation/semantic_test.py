@@ -99,6 +99,7 @@ async def semantic_test(
     generate_prompt = render(GENERATE_RUBRIC_INSTRUCTIONS_PROMPT, rubric=rubric_str)
 
     options = ClaudeAgentOptions(
+        model="claude-sonnet-5-5",
         system_prompt=AUDIT_SYSTEM_PROMPT,
         allowed_tools=[
             "Read",

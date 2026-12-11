@@ -263,6 +263,7 @@ class SemanticComparisonJobInput(BaseModel):
     task_instructions: str
     comparison_run_number: int  # For multiple runs (consistency)
     guidelines: str | None = None
+    task: TaskDefinition  # Used to build the container the comparison runs in
 
 
 class SemanticComparisonJobOutput(BaseModel):

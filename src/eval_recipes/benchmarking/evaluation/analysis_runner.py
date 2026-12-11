@@ -137,6 +137,7 @@ async def run_analysis(task_name: str, output_path: str) -> None:
 
     # Configure Claude Agent SDK to work in /project
     options = ClaudeAgentOptions(
+        model="claude-sonnet-5-5",
         system_prompt=rendered_system_prompt,
         cwd=str(working_dir),
         allowed_tools=["Read", "Grep", "Write", "Bash"],
