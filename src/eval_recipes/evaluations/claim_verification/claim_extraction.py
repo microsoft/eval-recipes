@@ -92,7 +92,7 @@ class ClaimExtraction:
         if not sentence_text:
             return []
 
-        results = await self._process_sentence(self.input_data.sentence, sentence_text)
+        results = await self._process_sentence(self.input_data.sentence, self.input_data.excerpt)
 
         logger.info(f"Claim extraction complete. Total claims extracted: {len(results) if results else 0}")
         return results if results else []
