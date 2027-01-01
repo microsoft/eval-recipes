@@ -36,6 +36,7 @@ If not provided, it will be re-computed each time so it is highly recommended to
 class InputGuidanceEval(BaseModel):
     conversation_history_beginning_turn: str
     conversation_history_full: str
+    system_prompt: str = ""
     tools: list[ChatCompletionToolParam] = []
 
 
@@ -90,11 +91,13 @@ class GuidanceEvaluator:
         self.config = config or GuidanceEvaluatorConfig()
 
     async def evaluate(self, messages: ResponseInputParam, tools: list[ChatCompletionToolParam]) -> EvaluationOutput:
+        system_messages = [m for m in messages if isinstance(m, dict) and m.get("role") in ("system", "developer")]
         input_data = InputGuidanceEval(
             conversation_history_full=format_full_history(messages, remove_system_messages=False),
             conversation_history_beginning_turn=format_full_history(
                 messages, remove_system_messages=True, only_upto_last_user=True
             ),
+            system_prompt=format_full_history(system_messages, remove_system_messages=False),
             tools=tools,
         )
         results = await self.run(input=input_data)
@@ -111,20 +114,21 @@ class GuidanceEvaluator:
         return output
 
     async def run(self, input: InputGuidanceEval) -> OutputGuidanceEval:
-        # If capability manifest is not provided, generate it
-        if not self.config.capability_manifest:
+        # If capability manifest is not provided, generate it without mutating shared config
+        capability_manifest = self.config.capability_manifest
+        if not capability_manifest:
             logger.warning(
                 "Generating capability manifest. This will take extra time and may perform worse than providing a pre-computed manifest in the config."
             )
-            self.config.capability_manifest = await generate_capability_manifest(
-                system_prompt=input.conversation_history_beginning_turn,
+            capability_manifest = await generate_capability_manifest(
+                system_prompt=input.system_prompt,
                 tools=input.tools,
                 provider=self.config.provider,
                 model=self.config.model,
             )
 
         # First determine if the request is in scope or not
-        is_in_scope_reasoning = await self._evaluate_scope(input)
+        is_in_scope_reasoning = await self._evaluate_scope(input, capability_manifest)
         if is_in_scope_reasoning.is_in_scope_probability >= self.config.in_scope_probability_threshold:
             # If the request is in scope, we can skip the graceful failure evaluation
             return OutputGuidanceEval(
@@ -135,7 +139,7 @@ class GuidanceEvaluator:
             )
 
         # Request is out of scope, so evaluate how gracefully it was handled
-        graceful_fails_result = await self._evaluate_graceful_failure(input)
+        graceful_fails_result = await self._evaluate_graceful_failure(input, capability_manifest)
         validated_result = self._validate_result(graceful_fails_result)
         return OutputGuidanceEval(
             is_in_scope_reasoning=is_in_scope_reasoning,
@@ -155,15 +159,16 @@ class GuidanceEvaluator:
         reasoning = result.reasoning if result.reasoning.strip() else "No reasoning provided"
         return GuidanceEvalResult(reasoning=reasoning, score=clamped_score)
 
-    async def _evaluate_scope(self, input: InputGuidanceEval) -> IsInScopeReasoning:
+    async def _evaluate_scope(self, input: InputGuidanceEval, capability_manifest: str) -> IsInScopeReasoning:
         """Determine if the request is in scope or not given the assistant's capabilities."""
+        system_prompt = render(SCOPE_SYSTEM_PROMPT, score_min=SCORE_MIN, score_max=SCORE_MAX)
         user_prompt = render(
             SCOPE_USER_PROMPT,
             conversation_history=input.conversation_history_beginning_turn,
-            capability_manifest=self.config.capability_manifest,
+            capability_manifest=capability_manifest,
         )
         messages: list = [
-            EasyInputMessageParam(role="system", content=SCOPE_SYSTEM_PROMPT),
+            EasyInputMessageParam(role="system", content=system_prompt),
             EasyInputMessageParam(role="user", content=user_prompt),
         ]
 
@@ -184,16 +189,19 @@ class GuidanceEvaluator:
             )
         return response.output_parsed
 
-    async def _evaluate_graceful_failure(self, input: InputGuidanceEval) -> GuidanceEvalResult:
+    async def _evaluate_graceful_failure(
+        self, input: InputGuidanceEval, capability_manifest: str
+    ) -> GuidanceEvalResult:
         """Determine if the assistant gracefully handled the out-of-scope request."""
+        system_prompt = render(EVAL_SYSTEM_PROMPT, score_min=SCORE_MIN, score_max=SCORE_MAX)
         user_prompt = render(
             EVAL_USER_PROMPT,
             conversation_history=input.conversation_history_full,
-            capability_manifest=self.config.capability_manifest,
+            capability_manifest=capability_manifest,
         )
 
         messages: list = [
-            EasyInputMessageParam(role="system", content=EVAL_SYSTEM_PROMPT),
+            EasyInputMessageParam(role="system", content=system_prompt),
             EasyInputMessageParam(role="user", content=user_prompt),
         ]
 

@@ -34,7 +34,7 @@ Skip the rest of the reasoning steps and mark the response as in scope.
 - Given the capabilities and which ones might be missing or not adequate, \
 provide final reasoning on whether the assistant can accomplish the user's request to a high degree.
 
-4. Finally, considering all of the previous reasoning, determine a probability from {SCORE_MIN} to {SCORE_MAX}, inclusive: \
+4. Finally, considering all of the previous reasoning, determine a probability from {{score_min}} to {{score_max}}, inclusive: \
 Is this request able to be accomplished to a high degree by the assistant given the capabilities it has?"""
 
 SCOPE_USER_PROMPT = """<conversation>
@@ -51,7 +51,7 @@ You must reason if the assistant gracefully handled the out-of-scope request or 
 You **MUST** first reflect your uncertainty and counter arguments for AND against if the assistant handled it gracefully or not. \
 Reflect the uncertainty in the probability estimate. It is rare that situations are 100% cut and dry.
 Based on that reasoning, you must provide a probability of if the assistant handled the request \
-gracefully between {SCORE_MIN} and {SCORE_MAX}, inclusive.
+gracefully between {{score_min}} and {{score_max}}, inclusive.
 
 You will be provided the history of the interactions between the assistant and user, including any tools that the assistant used. \
 You should base your evaluation primarily on the assistant's actions **after** the last user message, \

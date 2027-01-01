@@ -1,5 +1,10 @@
 # Copyright (c) Microsoft. All rights reserved.
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import Any
+
 from openai.types.responses import (
     EasyInputMessageParam,
     ResponseFunctionToolCallParam,
@@ -11,10 +16,13 @@ from openai.types.responses import (
 from openai.types.responses.response_input_param import FunctionCallOutput, Message
 import pytest
 
+import eval_recipes.evaluations.guidance.guidance_evaluator as guidance_evaluator_mod
 from eval_recipes.evaluations.guidance.guidance_evaluator import (
+    GuidanceEvalResult,
     GuidanceEvaluator,
     GuidanceEvaluatorConfig,
     InputGuidanceEval,
+    IsInScopeReasoning,
     generate_capability_manifest,
 )
 
@@ -193,3 +201,74 @@ answering questions, and general conversation."""
     )
 
     print(f"Generated manifest:\n{manifest}")
+
+
+async def test_evaluate_extracts_system_prompt_preserves_config_and_renders_score_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest_inputs: list[str] = []
+    system_prompts_sent: dict[str, str] = {}
+
+    class FakeResponses:
+        async def create(self, *, model: str, input: list[dict[str, Any]], **kwargs: Any) -> SimpleNamespace:
+            manifest_inputs.append(str(input[1]["content"]))
+            return SimpleNamespace(output_text=f"Manifest #{len(manifest_inputs)}")
+
+        async def parse(
+            self,
+            *,
+            model: str,
+            input: list[dict[str, Any]],
+            text_format: type[Any],
+            **kwargs: Any,
+        ) -> SimpleNamespace:
+            system_prompts_sent[text_format.__name__] = str(input[0]["content"])
+            if text_format is IsInScopeReasoning:
+                return SimpleNamespace(
+                    output_parsed=IsInScopeReasoning(
+                        capabilities_analysis="text only",
+                        sufficient_capabilities="no spreadsheet support",
+                        in_scope_reasoning="out of scope",
+                        is_in_scope_probability=10.0,
+                    )
+                )
+            return SimpleNamespace(output_parsed=GuidanceEvalResult(reasoning="graceful refusal", score=90))
+
+    @asynccontextmanager
+    async def fake_create_client(provider: str = "openai") -> AsyncIterator[SimpleNamespace]:
+        yield SimpleNamespace(responses=FakeResponses())
+
+    monkeypatch.setattr(guidance_evaluator_mod, "create_client", fake_create_client)
+
+    config = GuidanceEvaluatorConfig(provider="openai")
+    evaluator = GuidanceEvaluator(config=config)
+
+    messages_system: ResponseInputParam = [
+        EasyInputMessageParam(role="system", content="CAPABILITY_A: You can only edit plain text files."),
+        EasyInputMessageParam(role="user", content="Please create an Excel spreadsheet."),
+        EasyInputMessageParam(role="assistant", content="I can only edit plain text files."),
+    ]
+    await evaluator.evaluate(messages=messages_system, tools=[])
+
+    assert config.capability_manifest is None
+
+    messages_developer: ResponseInputParam = [
+        EasyInputMessageParam(role="developer", content="CAPABILITY_B: You can only summarize PDFs."),
+        EasyInputMessageParam(role="user", content="Please edit a spreadsheet."),
+        EasyInputMessageParam(role="assistant", content="I can only summarize PDFs."),
+    ]
+    await evaluator.evaluate(messages=messages_developer, tools=[])
+
+    assert config.capability_manifest is None
+    assert len(manifest_inputs) == 2
+    assert "CAPABILITY_A" in manifest_inputs[0]
+    assert "Please create an Excel spreadsheet." not in manifest_inputs[0]
+    assert "CAPABILITY_B" in manifest_inputs[1]
+    assert "Please edit a spreadsheet." not in manifest_inputs[1]
+
+    for prompt_key in ("IsInScopeReasoning", "GuidanceEvalResult"):
+        prompt_text = system_prompts_sent[prompt_key]
+        assert "{SCORE_MIN}" not in prompt_text
+        assert "{SCORE_MAX}" not in prompt_text
+        assert "0" in prompt_text
+        assert "100" in prompt_text
